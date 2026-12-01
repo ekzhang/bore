@@ -60,8 +60,31 @@ enum Command {
     },
 }
 
-#[tokio::main]
-async fn run(command: Command) -> Result<()> {
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("failed to install Ctrl+C handler");
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to install SIGTERM handler")
+            .recv()
+            .await;
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+}
+
+async fn run_command(command: Command) -> Result<()> {
     match command {
         Command::Local {
             local_host,
@@ -94,6 +117,17 @@ async fn run(command: Command) -> Result<()> {
     }
 
     Ok(())
+}
+
+#[tokio::main]
+async fn run(command: Command) -> Result<()> {
+    tokio::select! {
+        res = run_command(command) => res,
+        _ = shutdown_signal() => {
+            tracing::info!("shutting down");
+            Ok(())
+        }
+    }
 }
 
 fn main() -> Result<()> {
