@@ -1,5 +1,6 @@
-use std::net::SocketAddr;
-use std::time::Duration;
+use std::io::ErrorKind;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use bore_cli::{client::Client, server::Server, shared::CONTROL_PORT};
@@ -15,10 +16,49 @@ lazy_static! {
     static ref SERIAL_GUARD: Mutex<()> = Mutex::new(());
 }
 
-/// Spawn the server, giving some time for the control port TcpListener to start.
+/// Address of the server's control port in tests.
+fn control_addr() -> SocketAddr {
+    SocketAddr::from((Ipv4Addr::LOCALHOST, CONTROL_PORT))
+}
+
+/// Timeout for waiting on the server to start or stop listening.
+const SERVER_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Spawn the server, making sure that the control port is free before the
+/// start attempt and that the new server is accepting connections afterwards.
 async fn spawn_server(secret: Option<&str>) {
+    let deadline = Instant::now() + SERVER_TIMEOUT;
+
+    // Wait until the control port is free.
+    while TcpStream::connect(control_addr()).await.is_ok() {
+        assert!(
+            Instant::now() < deadline,
+            "control port {} is still busy",
+            CONTROL_PORT
+        );
+        time::sleep(Duration::from_millis(10)).await;
+    }
+
     tokio::spawn(Server::new(1024..=65535, secret).listen());
-    time::sleep(Duration::from_millis(50)).await;
+
+    // Wait until the new server is accepting connections on the control port.
+    loop {
+        match TcpStream::connect(control_addr()).await {
+            Ok(_) => return,
+            Err(err) => {
+                assert_eq!(
+                    err.kind(),
+                    ErrorKind::ConnectionRefused,
+                    "unexpected error while probing the server: {err}"
+                );
+                assert!(
+                    Instant::now() < deadline,
+                    "server did not start listening on port {CONTROL_PORT}"
+                );
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+    }
 }
 
 /// Spawns a client with randomly assigned ports, returning the listener and remote address.
