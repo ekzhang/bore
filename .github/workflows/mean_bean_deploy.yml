@@ -147,7 +147,8 @@ jobs:
           asset_content_type: application/gzip
 
   windows:
-    runs-on: windows-latest
+    # Native ARM64 targets build on the Windows ARM64 runner.
+    runs-on: ${{ matrix.os || 'windows-latest' }}
     needs: install-cross
     strategy:
       matrix:
@@ -155,15 +156,29 @@ jobs:
           # MSVC
           - i686-pc-windows-msvc
           - x86_64-pc-windows-msvc
+          - aarch64-pc-windows-msvc
           # GNU
           # - i686-pc-windows-gnu
           # - x86_64-pc-windows-gnu
+        include:
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
     steps:
       - name: Get tag
         id: tag
         uses: dawidd6/action-get-tag@v1
 
       - uses: actions/checkout@v4
+      - name: Install rustup if missing
+        if: runner.arch == 'ARM64'
+        shell: bash
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl -sSfL -o rustup-init.exe https://static.rust-lang.org/rustup/dist/aarch64-pc-windows-msvc/rustup-init.exe
+            ./rustup-init.exe -y --default-toolchain none --profile minimal
+            rm rustup-init.exe
+            echo "$USERPROFILE/.cargo/bin" >> "$GITHUB_PATH"
+          fi
       - run: bash ci/set_rust_version.bash stable ${{ matrix.target }}
       - run: bash ci/build.bash cargo ${{ matrix.target }} RELEASE
       - run: |
