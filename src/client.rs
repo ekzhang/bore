@@ -10,6 +10,9 @@ use uuid::Uuid;
 use crate::auth::Authenticator;
 use crate::shared::{ClientMessage, Delimited, ServerMessage, CONTROL_PORT, NETWORK_TIMEOUT};
 
+/// How long the client waits for server traffic on the control connection.
+const CONTROL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// State structure for the client.
 pub struct Client {
     /// Control connection to the server.
@@ -79,7 +82,13 @@ impl Client {
         let mut conn = self.conn.take().unwrap();
         let this = Arc::new(self);
         loop {
-            match conn.recv().await? {
+            // The server sends a Heartbeat every 500ms; a silent control
+            // connection means it is half-open (e.g. after a network drop)
+            // and must be re-established.
+            match match timeout(CONTROL_TIMEOUT, conn.recv()).await {
+                Ok(res) => res?,
+                Err(_) => bail!("control connection timed out (half-open)"),
+            } {
                 Some(ServerMessage::Hello(_)) => warn!("unexpected hello"),
                 Some(ServerMessage::Challenge(_)) => warn!("unexpected challenge"),
                 Some(ServerMessage::Heartbeat) => (),
