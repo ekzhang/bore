@@ -5,17 +5,23 @@
 
 A modern, simple TCP tunnel in Rust that exposes local ports to a remote server, bypassing standard NAT connection firewalls. **That's all it does: no more, and no less.**
 
+> [!IMPORTANT]
+> **The public relay at `bore.pub` has been retired.** The domain will continue to redirect to this GitHub repository. If you used the public relay, update `--to` or `BORE_SERVER` to point to your own server.
+
 ![Video demo](https://i.imgur.com/vDeGsmx.gif)
 
 ```shell
 # Installation (requires Rust, see alternatives below)
 cargo install bore-cli
 
+# On your remote server
+bore server
+
 # On your local machine
-bore local 8000 --to bore.pub
+bore local 8000 --to bore.example.com
 ```
 
-This will expose your local port at `localhost:8000` to the public internet at `bore.pub:<PORT>`, where the port number is assigned randomly.
+This exposes `localhost:8000` at `bore.example.com:<PORT>`, where the server picks an available port and the client prints it.
 
 Similar to [localtunnel](https://github.com/localtunnel/localtunnel) and [ngrok](https://ngrok.io/), except `bore` is intended to be a highly efficient, unopinionated tool for forwarding TCP traffic that is simple to install and easy to self-host, with no frills attached.
 
@@ -80,7 +86,7 @@ This section describes detailed usage for the `bore` CLI command.
 You can forward a port on your local machine by using the `bore local` command. This takes a positional argument, the local port to forward, as well as a mandatory `--to` option, which specifies the address of the remote server.
 
 ```shell
-bore local 5000 --to bore.pub
+bore local 5000 --to bore.example.com
 ```
 
 You can optionally pass in a `--port` option to pick a specific port on the remote to expose, although the command will fail if this port is not available. Also, passing `--local-host` allows you to expose a different host on your local area network besides the loopback address `localhost`.
@@ -105,13 +111,17 @@ Options:
 
 ### Self-Hosting
 
-As mentioned in the startup instructions, there is a public instance of the `bore` server running at `bore.pub`. However, if you want to self-host `bore` on your own network, you can do so with the following command:
+Run the following command on your remote server:
 
 ```shell
 bore server
 ```
 
-That's all it takes! After the server starts running at a given address, you can then update the `bore local` command with option `--to <ADDRESS>` to forward a local port to this remote server.
+Your client needs to reach TCP port `7835` on the server. Anyone connecting to the forwarded service needs to reach its assigned TCP port. If your firewall only allows a specific port, request it with `--port`:
+
+```shell
+bore local 8000 --to bore.example.com --port 9000
+```
 
 It's possible to specify different IP addresses for the control server and for the tunnels. This setup is useful for cases where you might want the control server to be on a private network while allowing tunnel connections over a public interface, or vice versa.
 
@@ -141,14 +151,14 @@ For correctness reasons and to avoid memory leaks, incoming connections are only
 
 ## Authentication
 
-On a custom deployment of `bore server`, you can optionally require a _secret_ to prevent the server from being used by others. The protocol requires clients to verify possession of the secret on each TCP connection by answering random challenges in the form of HMAC codes. (This secret is only used for the initial handshake, and no further traffic is encrypted by default.)
+You can require a shared _secret_ to control who can create tunnels on your server. The protocol requires clients to verify possession of the secret on each TCP connection by answering random challenges in the form of HMAC codes. (This secret is only used for the initial handshake, and no further traffic is encrypted by default.)
 
 ```shell
 # on the server
 bore server --secret my_secret_string
 
 # on the client
-bore local <LOCAL_PORT> --to <TO> --secret my_secret_string
+bore local 8000 --to bore.example.com --secret my_secret_string
 ```
 
 If a secret is not present in the arguments, `bore` will also attempt to read from the `BORE_SECRET` environment variable.
